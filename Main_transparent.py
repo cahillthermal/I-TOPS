@@ -249,6 +249,7 @@ def main():
     plt.tight_layout()
     plt.savefig('fitting_result_5x.png', dpi=300)
     print("Plot saved to fitting_result_5x.png")
+    plt.show()
 
     if flag_save == 1:
         data_out = np.column_stack([f, V_SUM_data[:len(f)], theta_exp_in, theta_exp_out,

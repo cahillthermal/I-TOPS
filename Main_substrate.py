@@ -139,6 +139,7 @@ def main():
     plt.tight_layout()
     plt.savefig('fitting_result_amp.png', dpi=300)
     print("Plot saved to fitting_result_amp.png")
+    plt.show()
 
 if __name__ == '__main__':
     main()
