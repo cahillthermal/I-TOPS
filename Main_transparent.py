@@ -15,6 +15,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import least_squares
 from scipy.stats import t
+from instrument_response import correct_instrument_response
 
 # Add parent directory to sys.path to import itops_core if needed
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -25,46 +26,46 @@ from itops_core import (
 
 
 def main():
-    # Define filenames for the data to be analyzed
-    FileNames_data = 'Ni-PDMS-0721-ITOPS-5x_pump3_probe1.5_p3-96mW'
+    # Define filenames for the data to be analyzed, do not need to include the .txt extension
+    FileNames_data = r"C:\Users\david\OneDrive\Data\TOPS_data\dec1526\tsic_rt"  
 
     # ======================= Sample Parameters ===============================
     # Down parameters: metal coating / interface / bulk material to measure (Ni foil)
-    lambda_down = np.array([91.0, 91.0, 91.0])
-    eta_down = np.array([1.0, 1.0, 1.0])
-    C_down = np.array([3.95, 3.95, 3.95]) * 1e6
-    h_down = np.array([70.0, 1.0, 250.0]) * 1e-9
+    lambda_down = np.array([20, 0.026])
+    eta_down = np.array([1.0, 1.0])
+    C_down = np.array([2.65, 1.19e-3]) * 1e6
+    h_down = np.array([50, 1e6]) * 1e-9
 
-    # Up parameter: PDMS
-    lambda_up = 0.2     # thermal conductivity (W/m-K) in surface normal direction
+    # Up parameter: 
+    lambda_up = 400     # thermal conductivity (W/m-K) in surface normal direction
     eta_up = 1.0        # anisotropy of thermal conductivity (kx/ky)
-    C_up = 1.7e6        # specific heat (J/m^3-K) of liquid
-    n = 1.4             # approximate liquid refractive index
-    dndT = -4.0e-4      # dn/dT (1/K) of liquid
-    h_up = 0.8e-3       # thickness (m) of sample; set to large value
+    C_up = 2.2e6        # specific heat (J/m^3-K)
+    n = 2.65            # approximate liquid refractive index (2.40 for diamond; 2.65 for SiC)
+    dndT = 3e-5        # dn/dT (1/K) of liquid
+    h_up = 1e-3        # thickness (m) of sample; set to large value
 
     # ======================== Experimental Parameters ========================
-    obj = 5  # objective
-    lens_transmittance = 0.88      # transmittance of lens for pump laser
+    obj = 2  # objective
+    lens_transmittance = 0.86        # transmittance of lens for pump laser
     focal_length = 5.0 / obj * 40e-3 # focal length of objective lens
 
     # Laser spot size and beam offset
-    r_rms = 12.8e-6      # RMS focused pump/probe beam 1/e^2 radius (m)
-    xoffset = 13.5e-6    # Beam offset (m)
-    C_probe = 0.65       # Calibrated probe factor
-    w_1_d = 0.9e-3       # Probe beam 1/e^2 radius at detector
+    r_rms = 13.5e-6*5/2      # RMS focused pump/probe beam 1/e^2 radius (m); 13.5 for 2x; 13.2 for 5x
+    xoffset = 13.5e-6*5/2   # Beam offset (m)
+    C_probe = 0.87     # Calibrated probe factor
+    w_1_d = 1e-3       # Probe beam 1/e^2 radius at detector; 1 mm for 2x; 0.92 mm for 5x
 
     # Laser power
-    incident_pump = 3e-3   # Average pump power before lens (W)
-    incident_probe = 1.5e-3 # Laser power of CW probe before lens (W)
+    incident_pump = 2.5e-3   # Average pump power before lens (W)
+    incident_probe = 3e-3 # Laser power of CW probe before lens (W)
 
     # Index of refraction of metal coating at pump wavelength (780nm)
-    n_metal = 2.63
+    n_metal = 2.63   # NbV is 2.63 + 3.59i at 780nm; Cr is 3.73 + 4.34i at 780nm
     k_metal = 3.59
     sample_reflectance = np.abs(n_metal - n + 1j * k_metal)**2 / np.abs(n_metal + n + 1j * k_metal)**2
     sample_absorbance = 1.0 - sample_reflectance
 
-    air_trans = 0.97
+    air_trans = 4*n/(n+1)**2  # transmittance of air/material interface
     A_pump = incident_pump * lens_transmittance * air_trans * sample_absorbance * (4.0 / np.pi)
     A_dc = (incident_pump + incident_probe) * lens_transmittance * air_trans * sample_absorbance
 
@@ -113,23 +114,7 @@ def main():
     if os.path.exists(data_path):
         V_out_data, V_in_data, V_ratio_data, V_SUM_data, f = get_data_out_in_ratio_f_vsum(data_path)
         
-        # Leaking correction parameters
-        Amplitude_corrected_3 = -6.08e-09
-        Amplitude_corrected_2 = 1.18e-06
-        Amplitude_corrected_1 = 1.50e-04
-        Amplitude_corrected_0 = 1.0
-
-        delay_2 = 7.33e-12
-        delay_1 = -1.10e-05
-        delay_0 = 5.08e-03
-
-        sqrt_f = np.sqrt(f)
-        amp_corr = (Amplitude_corrected_0 + Amplitude_corrected_1 * sqrt_f + 
-                    Amplitude_corrected_2 * f + Amplitude_corrected_3 * f * sqrt_f)
-        phase_corr = np.exp(1j * (delay_0 + delay_1 * f + delay_2 * f**2))
-        complex_leaking = amp_corr * phase_corr
-
-        Vcorrected_in, Vcorrected_out, Vcorrected_ratio = datacorrection_complex_leaking(V_out_data, V_in_data, complex_leaking)
+    Vcorrected_in, Vcorrected_out, Vcorrected_ratio = correct_instrument_response(V_out_data, V_in_data, f, method="physics")
 
     V_SUM_avg = np.mean(V_SUM_data) * 4.0
 
@@ -159,7 +144,7 @@ def main():
 
     if FDPBD_fitting1 == 1:
         Xguess = np.array([lambda_up, dndT])
-        bounds = ([0.0, -100.0], [100.0, 100.0])
+        bounds = ([0.0, -100.0], [3000.0, 100.0])
 
         max_theta_exp_in = np.max(np.abs(theta_exp_in))
         
@@ -247,8 +232,8 @@ def main():
     ax2.grid(True, which='both', ls=':')
 
     plt.tight_layout()
-    plt.savefig('fitting_result_5x.png', dpi=300)
-    print("Plot saved to fitting_result_5x.png")
+    plt.savefig('fitting_result.png', dpi=300)
+    print("Plot saved to fitting_result.png")
     plt.show()
 
     if flag_save == 1:
